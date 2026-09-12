@@ -7,6 +7,7 @@
 #include "FreeRTOS.h"
 #include "bsp_uart.h"
 #include "comp_cmd.h"
+#include "comp_def.h"
 #include "task.h"
 
 // ==================== VOFA 协议与缓冲常量 ====================
@@ -17,7 +18,6 @@
 #define VOFA_RX_LEN (128u)       //! ISR 到任务的环形 FIFO 长度，必须为 2 的幂
 #define VOFA_RX_DMA_BUF_LEN (64u)       //! RX DMA 原始接收缓冲长度
 #define VOFA_RX_CMD_BUF_LEN (64u)       //! ASCII 命令累积缓冲长度
-#define VOFA_SIGNAL_RAW_READY (1u << 5) //! ISR 收到字节后通知任务处理的信号位
 
 #ifdef __cplusplus
 extern "C" {
@@ -30,7 +30,7 @@ typedef void (*Vofa_CommandCallback_t)(const char *name, float value);
 //! TX 发送 firewater 浮点帧，RX 接收 ASCII 命令并在任务上下文解析。
 typedef struct {
   TaskHandle_t thread_alert;                    //! 接收事件通知的 FreeRTOS 任务句柄
-  STM32UARTDoubleBufTx_t uart_send_;            //! VOFA 数据发送通道
+  STM32UARTFrameTx_t uart_send_;                //! VOFA 变长帧发送通道
   STM32UART_t uart_receive_;                    //! VOFA 命令接收通道
   err_t tx_init_error_;                         //! TX BSP 初始化结果，Start 前保留
   err_t rx_init_error_;                         //! RX BSP 初始化结果，Start 前保留
@@ -52,6 +52,7 @@ bool Vofa_GetSpeed(float *speed);
 //! 读取 angle 参数。
 bool Vofa_GetAngle(float *angle);
 //! 按 VOFA firewater 格式发送 float 数组：payload 后追加 00 00 80 7F 帧尾。
+//! 返回 BUSY 表示本帧未入队，可以在后续采样周期重试。
 err_t Vofa_Send(Vofa_t *self, const float *data, size_t size);
 
 #ifdef __cplusplus

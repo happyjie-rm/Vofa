@@ -273,7 +273,7 @@ err_t Vofa_Init(Vofa_t *self, UART_HandleTypeDef *uart_handle)
   }
 
   memset(self, 0, sizeof(*self));
-  self->tx_init_error_ = STM32UARTDoubleBufTx_Init(
+  self->tx_init_error_ = STM32UARTFrameTx_Init(
       &self->uart_send_, uart_handle,
       (BSP_UART_RawData_t){vofa_tx_buff_[0], sizeof(vofa_tx_buff_[0])},
       (BSP_UART_RawData_t){vofa_tx_buff_[1], sizeof(vofa_tx_buff_[1])},
@@ -287,7 +287,7 @@ err_t Vofa_Init(Vofa_t *self, UART_HandleTypeDef *uart_handle)
   return (self->tx_init_error_ != OK) ? self->tx_init_error_ : self->rx_init_error_;
 }
 
-//! 启动 TX 双缓冲 DMA 和 RX 循环 DMA。
+//! 配置变长帧 TX DMA 并启动 RX 循环 DMA；只发送实际帧长。
 err_t Vofa_Start(Vofa_t *self)
 {
   if (self == NULL) {
@@ -300,7 +300,7 @@ err_t Vofa_Start(Vofa_t *self)
     return self->rx_init_error_;
   }
 
-  err_t err = STM32UARTDoubleBufTx_SetTxDMA(&self->uart_send_);
+  err_t err = STM32UARTFrameTx_SetTxDMA(&self->uart_send_);
   if (err != OK) {
     return err;
   }
@@ -396,9 +396,6 @@ err_t Vofa_Send(Vofa_t *self, const float *data, size_t size)
   memcpy(frame, data, payload_len);
   memcpy(frame + payload_len, kVofaTail, VOFA_TAIL_LEN);
 
-  taskENTER_CRITICAL();
-  const err_t err = STM32UARTDoubleBufTx_Write(&self->uart_send_, frame, frame_len);
-  taskEXIT_CRITICAL();
-
-  return err;
+  // BSP 内部保护任务/ISR 共享状态；两帧均占用时返回 BUSY，交给调用方重试。
+  return STM32UARTFrameTx_Write(&self->uart_send_, frame, frame_len);
 }
